@@ -39,7 +39,7 @@ func runShare(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if len(paths) == 0 {
-		fmt.Println("No shared files found. Grove checks .env files and docs/_local by default; add shared_paths in .grove.json for other paths.")
+		fmt.Println("No shared files found. Grove checks .env files and docs/_local by default; add shared_paths in .grove.json or ~/.grove/config.json for other paths.")
 		return nil
 	}
 	reg, err := config.Load(repoRoot)
