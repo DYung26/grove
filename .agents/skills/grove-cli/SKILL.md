@@ -66,7 +66,7 @@ Before creating a feature worktree, fetch and select the intended base commit us
 
 - grove repair can migrate a worktree into the pool and re-clone configured dependency directories. The normal path preserves old dependency trees as .grove-bak; --force skips that safety rename and can remove the existing destination.
 - grove share links local-only paths from the main repository using symlinks. Changes are visible across every worktree sharing that path.
-- Grove's default shared paths include untracked environment files and docs/_local. Check .grove.json before assuming a path is private to one worktree.
+- Grove's default shared paths include untracked environment files and docs/_local. Check both ~/.grove/config.json (or $XDG_CONFIG_HOME/grove/config.json / $GROVE_CONFIG) and .grove.json before assuming a path is private to one worktree.
 - grove adopt only adds registry tracking. It does not make an existing worktree reflinked or repair its dependencies.
 
 ## Destructive-operation boundaries
