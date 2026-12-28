@@ -67,21 +67,31 @@ func (l *Lock) Release() error {
 	return closeErr
 }
 
-func Inspect(backingPath, poolPath string, mounted bool) (Report, error) {
-	warn, err := threshold("GROVE_STORAGE_WARN_PERCENT", defaultWarnPercent)
+// Thresholds returns the effective warning, block, and critical storage
+// usage percentages from environment overrides or Grove's built-in defaults.
+func Thresholds() (warn, block, critical int, err error) {
+	warn, err = threshold("GROVE_STORAGE_WARN_PERCENT", defaultWarnPercent)
 	if err != nil {
-		return Report{}, err
+		return 0, 0, 0, err
 	}
-	block, err := threshold("GROVE_STORAGE_BLOCK_PERCENT", defaultBlockPercent)
+	block, err = threshold("GROVE_STORAGE_BLOCK_PERCENT", defaultBlockPercent)
 	if err != nil {
-		return Report{}, err
+		return 0, 0, 0, err
 	}
-	critical, err := threshold("GROVE_STORAGE_CRITICAL_PERCENT", defaultCriticalPercent)
+	critical, err = threshold("GROVE_STORAGE_CRITICAL_PERCENT", defaultCriticalPercent)
 	if err != nil {
-		return Report{}, err
+		return 0, 0, 0, err
 	}
 	if warn >= block || block >= critical {
-		return Report{}, fmt.Errorf("storage thresholds must satisfy WARN < BLOCK < CRITICAL")
+		return 0, 0, 0, fmt.Errorf("storage thresholds must satisfy WARN < BLOCK < CRITICAL")
+	}
+	return warn, block, critical, nil
+}
+
+func Inspect(backingPath, poolPath string, mounted bool) (Report, error) {
+	warn, block, critical, err := Thresholds()
+	if err != nil {
+		return Report{}, err
 	}
 	backing, err := inspectPath(backingPath)
 	if err != nil {

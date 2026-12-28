@@ -108,7 +108,7 @@ func releaseStorageLock(cmd *cobra.Command, args []string) error {
 
 func isMutatingCommand(cmd *cobra.Command) bool {
 	switch cmd.CommandPath() {
-	case "grove", "grove list", "grove status", "grove savings", "grove open", "grove pool status", "grove completion":
+	case "grove", "grove list", "grove status", "grove savings", "grove open", "grove pool status", "grove storage", "grove storage thresholds", "grove completion":
 		return false
 	default:
 		return cmd.Parent() != nil && cmd.Name() != "help"
