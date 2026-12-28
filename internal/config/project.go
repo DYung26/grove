@@ -13,10 +13,13 @@ import (
 // $XDG_CONFIG_HOME/grove/config.json) and extended or overridden per
 // repository in .grove.json.
 type ProjectConfig struct {
-	DependencyDirs        []string `json:"dependency_dirs,omitempty"`
-	ExcludeDependencyDirs []string `json:"exclude_dependency_dirs,omitempty"`
-	SharedPaths           []string `json:"shared_paths,omitempty"`
-	ExcludeSharedPaths    []string `json:"exclude_shared_paths,omitempty"`
+	DependencyDirs         []string `json:"dependency_dirs,omitempty"`
+	ExcludeDependencyDirs  []string `json:"exclude_dependency_dirs,omitempty"`
+	SharedPaths            []string `json:"shared_paths,omitempty"`
+	ExcludeSharedPaths     []string `json:"exclude_shared_paths,omitempty"`
+	GlobalExcludeShared    []string `json:"-"`
+	RepoSharedPaths        []string `json:"-"`
+	RepoExcludeSharedPaths []string `json:"-"`
 }
 
 // LoadProjectConfig loads the effective config for repoRoot by merging the
@@ -54,10 +57,13 @@ func LoadGlobalConfig() (ProjectConfig, error) {
 // global exclusions, while per-repo exclusions still apply to everything.
 func MergeProjectConfigs(base, override ProjectConfig) ProjectConfig {
 	return ProjectConfig{
-		DependencyDirs:        mergeUnique(base.DependencyDirs, override.DependencyDirs),
-		ExcludeDependencyDirs: mergeExcludes(base.ExcludeDependencyDirs, override.DependencyDirs, override.ExcludeDependencyDirs),
-		SharedPaths:           mergeUnique(base.SharedPaths, override.SharedPaths),
-		ExcludeSharedPaths:    mergeExcludes(base.ExcludeSharedPaths, override.SharedPaths, override.ExcludeSharedPaths),
+		DependencyDirs:         mergeUnique(base.DependencyDirs, override.DependencyDirs),
+		ExcludeDependencyDirs:  mergeExcludes(base.ExcludeDependencyDirs, override.DependencyDirs, override.ExcludeDependencyDirs),
+		SharedPaths:            mergeUnique(base.SharedPaths, override.SharedPaths),
+		ExcludeSharedPaths:     mergeExcludes(base.ExcludeSharedPaths, override.SharedPaths, override.ExcludeSharedPaths),
+		GlobalExcludeShared:    mergeUnique(nil, base.ExcludeSharedPaths),
+		RepoSharedPaths:        mergeUnique(nil, override.SharedPaths),
+		RepoExcludeSharedPaths: mergeUnique(nil, override.ExcludeSharedPaths),
 	}
 }
 

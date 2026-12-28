@@ -34,7 +34,13 @@ func runShare(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	paths, err := shared.Resolve(repoRoot, cfg.SharedPaths, cfg.ExcludeSharedPaths)
+	paths, err := shared.ResolveWithOverrides(
+		repoRoot,
+		cfg.SharedPaths,
+		cfg.GlobalExcludeShared,
+		cfg.RepoSharedPaths,
+		cfg.RepoExcludeSharedPaths,
+	)
 	if err != nil {
 		return err
 	}
@@ -140,7 +146,13 @@ func shareNewWorktree(repoRoot, worktreeRoot string) error {
 	if err != nil {
 		return err
 	}
-	paths, err := shared.Resolve(repoRoot, cfg.SharedPaths, cfg.ExcludeSharedPaths)
+	paths, err := shared.ResolveWithOverrides(
+		repoRoot,
+		cfg.SharedPaths,
+		cfg.GlobalExcludeShared,
+		cfg.RepoSharedPaths,
+		cfg.RepoExcludeSharedPaths,
+	)
 	if err != nil {
 		return err
 	}

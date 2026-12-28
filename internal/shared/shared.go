@@ -20,6 +20,20 @@ var exampleEnvSuffixes = []string{".example", ".sample", ".template", ".dist"}
 
 // Resolve returns existing, untracked shared paths relative to repoRoot.
 func Resolve(repoRoot string, configured, excluded []string) ([]string, error) {
+	return ResolveWithOverrides(repoRoot, configured, excluded, nil, nil)
+}
+
+// ResolveWithOverrides returns existing, untracked shared paths relative to
+// repoRoot while letting explicit repository re-inclusions override matching
+// global exclusion globs without lifting unrelated matches. Repository-level
+// exclusions always take precedence.
+func ResolveWithOverrides(repoRoot string, configured, globalExcluded, repoIncluded, repoExcluded []string) ([]string, error) {
+	isExcluded := func(rel string) bool {
+		if matchesAny(rel, repoExcluded) {
+			return true
+		}
+		return matchesAny(rel, globalExcluded) && !matchesAny(rel, repoIncluded)
+	}
 	matches := make(map[string]bool)
 	for _, pattern := range append(defaultPatterns, configured...) {
 		if err := validatePath(pattern); err != nil {
@@ -45,7 +59,7 @@ func Resolve(repoRoot string, configured, excluded []string) ([]string, error) {
 				return nil, err
 			}
 			rel = filepath.ToSlash(rel)
-			if isExampleEnvFile(rel) || matchesAny(rel, excluded) || isTracked(repoRoot, rel) {
+			if isExampleEnvFile(rel) || isExcluded(rel) || isTracked(repoRoot, rel) {
 				continue
 			}
 			matches[rel] = true
@@ -80,7 +94,7 @@ func Resolve(repoRoot string, configured, excluded []string) ([]string, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		if !isExampleEnvFile(rel) && !matchesAny(rel, excluded) && !isTracked(repoRoot, rel) {
+		if !isExampleEnvFile(rel) && !isExcluded(rel) && !isTracked(repoRoot, rel) {
 			matches[rel] = true
 		}
 		return nil
