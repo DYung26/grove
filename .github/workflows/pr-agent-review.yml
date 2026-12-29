@@ -43,4 +43,6 @@ jobs:
           config.custom_model_max_tokens: "131072"
           github_action_config.auto_review: true
           github_action_config.auto_describe: false
-          github_action_config.auto_improve: false
+          github_action_config.auto_improve: true
+          pr_code_suggestions.commitable_code_suggestions: true
+          pr_code_suggestions.num_code_suggestions_per_chunk: "4"
