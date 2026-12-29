@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           EXISTING="$(gh api "repos/${{ github.repository }}/pulls/${PR_NUMBER}/reviews" --paginate --slurp \
-            --jq "[add[] | select(.commit_id == \"${HEAD_SHA}\" and .user.login == \"github-actions[bot]\" and (.body | contains(\"<!-- maestro-reviewer:opencode -->\")))] | length")"
+            | jq --arg sha "$HEAD_SHA" '[add[] | select(.commit_id == $sha and .user.login == "github-actions[bot]" and ((.body // "") | contains("<!-- maestro-reviewer:opencode -->")))] | length')"
           if [ "${EXISTING:-0}" -gt 0 ]; then
             echo "OpenCode review already exists for ${HEAD_SHA}; skipping."
             echo "skip=true" >> "$GITHUB_OUTPUT"
