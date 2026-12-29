@@ -32,6 +32,10 @@ jobs:
       )
     runs-on: ubuntu-latest
     steps:
+      - name: Record run start timestamp
+        if: github.event_name == 'pull_request'
+        run: echo "PR_AGENT_START=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+
       - name: Run Qodo PR-Agent
         uses: qodo-ai/pr-agent@7d2f080b63e2cd0d8f783491baac9e6b89b834e2
         env:
@@ -44,5 +48,34 @@ jobs:
           github_action_config.auto_review: true
           github_action_config.auto_describe: false
           github_action_config.auto_improve: true
+          github_action_config.pr_actions: '["opened", "reopened", "synchronize", "ready_for_review"]'
           pr_code_suggestions.commitable_code_suggestions: true
           pr_code_suggestions.num_code_suggestions_per_chunk: "4"
+
+      - name: Record Maestro PR-Agent review receipt
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          PRODUCED="$(gh api "repos/${{ github.repository }}/issues/${PR_NUMBER}/comments" --paginate --slurp \
+            | jq --arg since "$PR_AGENT_START" '[add[] | select(.user.login == "github-actions[bot]" and ((.body // "") | contains("## PR Reviewer Guide")) and ((.updated_at // .created_at // "") >= $since))] | length')"
+          if [ "${PRODUCED:-0}" -eq 0 ]; then
+            echo "PR-Agent did not produce or update a PR Reviewer Guide during this run; skipping receipt."
+            exit 0
+          fi
+          EXISTING="$(gh api "repos/${{ github.repository }}/pulls/${PR_NUMBER}/reviews" --paginate --slurp \
+            | jq --arg sha "$HEAD_SHA" '[add[] | select(.commit_id == $sha and .user.login == "github-actions[bot]" and ((.body // "") | contains("<!-- maestro-reviewer:pr-agent -->")))] | length')"
+          if [ "${EXISTING:-0}" -gt 0 ]; then
+            echo "PR-Agent receipt already exists for ${HEAD_SHA}; skipping."
+            exit 0
+          fi
+          SHORT_SHA="${HEAD_SHA:0:7}"
+          BODY="$(printf '<!-- maestro-reviewer:pr-agent -->\nPR-Agent review completed for `%s`.' "$SHORT_SHA")"
+          jq -n \
+            --arg commit_id "$HEAD_SHA" \
+            --arg body "$BODY" \
+            '{commit_id: $commit_id, event: "COMMENT", body: $body}' \
+            | gh api "repos/${{ github.repository }}/pulls/${PR_NUMBER}/reviews" --method POST --input -

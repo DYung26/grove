@@ -48,8 +48,17 @@ jobs:
       - name: Install OpenCode CLI
         if: steps.dedupe.outputs.skip != 'true'
         run: |
-          curl -fsSL https://opencode.ai/install | bash
-          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if curl -fsSL https://opencode.ai/install | bash && [ -x "$HOME/.opencode/bin/opencode" ]; then
+              echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+              exit 0
+            fi
+            echo "OpenCode install attempt ${attempt} failed; retrying..." >&2
+            sleep 5
+          done
+          echo "Failed to install OpenCode CLI after 3 attempts" >&2
+          exit 1
 
       - name: Run OpenCode PR review
         if: steps.dedupe.outputs.skip != 'true'
