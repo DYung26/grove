@@ -28,8 +28,8 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          EXISTING="$(gh api "repos/${{ github.repository }}/pulls/${PR_NUMBER}/reviews" --paginate \
-            --jq "[.[] | select(.commit_id == \"${HEAD_SHA}\" and (.body | contains(\"<!-- maestro-reviewer:opencode -->\")))] | length")"
+          EXISTING="$(gh api "repos/${{ github.repository }}/pulls/${PR_NUMBER}/reviews" --paginate --slurp \
+            --jq "[add[] | select(.commit_id == \"${HEAD_SHA}\" and .user.login == \"github-actions[bot]\" and (.body | contains(\"<!-- maestro-reviewer:opencode -->\")))] | length")"
           if [ "${EXISTING:-0}" -gt 0 ]; then
             echo "OpenCode review already exists for ${HEAD_SHA}; skipping."
             echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -37,11 +37,13 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Checkout repository
+      - name: Checkout PR head SHA
         if: steps.dedupe.outputs.skip != 'true'
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install OpenCode CLI
         if: steps.dedupe.outputs.skip != 'true'
@@ -69,8 +71,10 @@ jobs:
 
           MAX_BYTES=120000
           DIFF_BYTES="$(wc -c < "$RAW_DIFF")"
+          TRUNCATED_NOTE=""
           if [ "$DIFF_BYTES" -gt "$MAX_BYTES" ]; then
             head -c "$MAX_BYTES" "$RAW_DIFF" > "$DIFF_FILE"
+            TRUNCATED_NOTE="> Note: Diff truncated to ${MAX_BYTES} of ${DIFF_BYTES} bytes."
             printf '\n\n[Diff truncated at %d of %d bytes]\n' "$MAX_BYTES" "$DIFF_BYTES" >> "$DIFF_FILE"
           else
             cp "$RAW_DIFF" "$DIFF_FILE"
@@ -84,7 +88,7 @@ jobs:
           try_model() {
             local candidate="$1"
             echo "Trying OpenCode model: $candidate"
-            if opencode run --model "$candidate" "$PROMPT" < "$DIFF_FILE" > "$REVIEW_FILE" 2>>"$ERR_LOG" && [ -s "$REVIEW_FILE" ]; then
+            if timeout 180 opencode run --model "$candidate" "$PROMPT" < "$DIFF_FILE" > "$REVIEW_FILE" 2>>"$ERR_LOG" && [ -s "$REVIEW_FILE" ]; then
               MODEL_USED="$candidate"
               return 0
             fi
@@ -114,6 +118,7 @@ jobs:
           fi
 
           echo "MODEL_USED=$MODEL_USED" >> "$GITHUB_ENV"
+          echo "TRUNCATED_NOTE=$TRUNCATED_NOTE" >> "$GITHUB_ENV"
           cp "$REVIEW_FILE" /tmp/opencode-review-body.md
 
       - name: Post GitHub PR review
@@ -124,7 +129,11 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          BODY="$(printf '<!-- maestro-reviewer:opencode -->\n### OpenCode Automated Review (`%s`)\n\n' "$MODEL_USED")$(cat /tmp/opencode-review-body.md)"
+          HEADER="$(printf '<!-- maestro-reviewer:opencode -->\n### OpenCode Automated Review (`%s`)\n' "$MODEL_USED")"
+          if [ -n "${TRUNCATED_NOTE:-}" ]; then
+            HEADER="$(printf '%s\n%s\n' "$HEADER" "$TRUNCATED_NOTE")"
+          fi
+          BODY="$(printf '%s\n' "$HEADER")$(cat /tmp/opencode-review-body.md)"
           jq -n \
             --arg commit_id "$HEAD_SHA" \
             --arg body "$BODY" \
