@@ -47,26 +47,38 @@ jobs:
 
           PROMPT="Review this pull request diff for correctness, security issues, edge cases, and maintainability. Be concise and actionable. Reference file paths and line numbers for any findings, or state clearly if no blocking issues were found."
           REVIEW_FILE="$(mktemp)"
+          ERR_LOG="$(mktemp)"
           MODEL_USED=""
 
+          try_model() {
+            local candidate="$1"
+            echo "Trying OpenCode model: $candidate"
+            if opencode run --model "$candidate" "$PROMPT" < "$DIFF_FILE" > "$REVIEW_FILE" 2>>"$ERR_LOG" && [ -s "$REVIEW_FILE" ]; then
+              MODEL_USED="$candidate"
+              return 0
+            fi
+            return 1
+          }
+
           if [ -n "${OPENROUTER_API_KEY:-}" ]; then
-            for model in "openrouter/qwen/qwen3-coder:free" "openrouter/deepseek/deepseek-r1-0528:free"; do
-              if opencode run --model "$model" "$PROMPT" < "$DIFF_FILE" > "$REVIEW_FILE" 2>/tmp/opencode.err && [ -s "$REVIEW_FILE" ]; then
-                MODEL_USED="$model"
+            for model in "openrouter/openrouter/free" "openrouter/z-ai/glm-5.3:free" "openrouter/google/gemma-4-31b-it:free"; do
+              if try_model "$model"; then
                 break
               fi
             done
           fi
 
           if [ -z "$MODEL_USED" ] && [ -n "${GEMINI_API_KEY:-}" ]; then
-            if opencode run --model "google/gemini-2.5-flash" "$PROMPT" < "$DIFF_FILE" > "$REVIEW_FILE" 2>/tmp/opencode.err && [ -s "$REVIEW_FILE" ]; then
-              MODEL_USED="google/gemini-2.5-flash"
-            fi
+            for model in "google/gemini-3.5-flash-lite" "google/gemini-3.8-flash"; do
+              if try_model "$model"; then
+                break
+              fi
+            done
           fi
 
           if [ -z "$MODEL_USED" ]; then
             echo "OpenCode review failed across all configured models:" >&2
-            cat /tmp/opencode.err >&2 || true
+            cat "$ERR_LOG" >&2 || true
             exit 1
           fi
 
