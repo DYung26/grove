@@ -1,0 +1,89 @@
+name: OpenCode PR Review
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+
+concurrency:
+  group: opencode-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  opencode_review:
+    if: >-
+      github.event.sender.type != 'Bot' &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install OpenCode CLI
+        run: |
+          curl -fsSL https://opencode.ai/install | bash
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+
+      - name: Run OpenCode PR review
+        id: review
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          DIFF_FILE="$(mktemp)"
+          git diff "origin/${BASE_REF}...HEAD" > "$DIFF_FILE"
+          if [ ! -s "$DIFF_FILE" ]; then
+            echo "Empty diff; skipping OpenCode review."
+            exit 0
+          fi
+
+          PROMPT="Review this pull request diff for correctness, security issues, edge cases, and maintainability. Be concise and actionable. Reference file paths and line numbers for any findings, or state clearly if no blocking issues were found."
+          REVIEW_FILE="$(mktemp)"
+          MODEL_USED=""
+
+          if [ -n "${OPENROUTER_API_KEY:-}" ]; then
+            for model in "openrouter/qwen/qwen3-coder:free" "openrouter/deepseek/deepseek-r1-0528:free"; do
+              if opencode run --model "$model" "$PROMPT" < "$DIFF_FILE" > "$REVIEW_FILE" 2>/tmp/opencode.err && [ -s "$REVIEW_FILE" ]; then
+                MODEL_USED="$model"
+                break
+              fi
+            done
+          fi
+
+          if [ -z "$MODEL_USED" ] && [ -n "${GEMINI_API_KEY:-}" ]; then
+            if opencode run --model "google/gemini-2.5-flash" "$PROMPT" < "$DIFF_FILE" > "$REVIEW_FILE" 2>/tmp/opencode.err && [ -s "$REVIEW_FILE" ]; then
+              MODEL_USED="google/gemini-2.5-flash"
+            fi
+          fi
+
+          if [ -z "$MODEL_USED" ]; then
+            echo "OpenCode review failed across all configured models:" >&2
+            cat /tmp/opencode.err >&2 || true
+            exit 1
+          fi
+
+          echo "MODEL_USED=$MODEL_USED" >> "$GITHUB_ENV"
+          cp "$REVIEW_FILE" /tmp/opencode-review-body.md
+
+      - name: Post GitHub PR review
+        if: env.MODEL_USED != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          BODY="$(printf '<!-- maestro-reviewer:opencode -->\n### OpenCode Automated Review (`%s`)\n\n' "$MODEL_USED")$(cat /tmp/opencode-review-body.md)"
+          jq -n \
+            --arg commit_id "$HEAD_SHA" \
+            --arg body "$BODY" \
+            '{commit_id: $commit_id, event: "COMMENT", body: $body}' \
+            | gh api "repos/${{ github.repository }}/pulls/${PR_NUMBER}/reviews" --method POST --input -
